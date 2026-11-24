@@ -907,7 +907,7 @@ enum ibv_wc_status efa_proto_cq_process_wc(struct efa_ibv_cq *cq, struct efa_pro
 				break;
 			}
 			assert(pkt_entry);
-			efa_proto_pke_handle_rx_error(pkt_entry, prov_errno);
+			efa_proto_pke_handle_rx_error(pkt_entry, prov_errno, opcode);
 			efa_proto_cq_increment_pkt_entry_gen(pkt_entry);
 			break;
 		default:

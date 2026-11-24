@@ -7,6 +7,7 @@
 #include "efa_proto_mr.h"
 #include "efa_proto_msg.h"
 #include "efa_proto_pke_cmd.h"
+#include "efa_proto_cq.h"
 #include "efa_proto_pke_rtm.h"
 #include "efa_proto_pke_rtw.h"
 #include "efa_proto_proto.h"
@@ -357,8 +358,10 @@ void efa_proto_pke_handle_send_completion(struct efa_proto_pke *pkt_entry)
  *
  * @param[in]	pkt_entry	pkt entry
  * @param[in]	prov_errno	provider specific error code
+ * @param[in]	opcode		opcode of the failed work completion
  */
-void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_errno)
+void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_errno,
+				   enum ibv_wc_opcode opcode)
 {
 	struct efa_proto_ep *ep;
 	int err = to_fi_errno(prov_errno);
@@ -378,6 +381,24 @@ void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_err
 	 * pkes posted by efa_proto_ep_bulk_post_internal_rx_pkts
 	 * are not associated with ope before being progressed
 	 */
+	if (!pkt_entry->ope && opcode == IBV_WC_RECV_RDMA_WITH_IMM) {
+		/*
+		 * A failed RDMA write with CQ data that consumed an internal rx
+		 * pkt is reported the same way as the unsolicited case.
+		 */
+		struct fi_cq_err_entry err_entry = {0};
+
+		EFA_INFO(FI_LOG_CQ, "Receive error %s (%d) for solicited write recv\n",
+			 efa_strerror(prov_errno), prov_errno);
+		err_entry.flags = FI_REMOTE_CQ_DATA | FI_RMA | FI_REMOTE_WRITE;
+		err_entry.err = err;
+		err_entry.prov_errno = prov_errno;
+		efa_proto_cq_write_error(&ep->base_ep, ep->base_ep.util_ep.rx_cq,
+					 &err_entry, "solicited write recv");
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
 	if (!pkt_entry->ope) {
 		char ep_addr_str[OFI_ADDRSTRLEN];
 		size_t buflen=0;
